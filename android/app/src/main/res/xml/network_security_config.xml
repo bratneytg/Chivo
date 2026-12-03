@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Permite http:// para usar el servidor por la IP de casa (192.168.x.x) o Tailscale (100.x).
+     Desde internet usa siempre https:// -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- lista con casilla marcada -->
+    <path android:fillColor="#2A2F3A" android:pathData="M30,30h48a6,6 0,0 1,6 6v36a6,6 0,0 1,-6 6h-48a6,6 0,0 1,-6 -6v-36a6,6 0,0 1,6 -6z"/>
+    <path android:fillColor="#5B6270" android:pathData="M48,40h28v4h-28z M48,52h28v4h-28z M48,64h28v4h-28z"/>
+    <path android:fillColor="#5B6270" android:pathData="M33,39h7v7h-7z M33,63h7v7h-7z"/>
+    <path android:fillColor="#3DDC84" android:pathData="M32,50h10v10h-10z"/>
+    <path android:fillColor="#0F1115" android:pathData="M34.2,54.6l1.6,-1.6l1.6,1.6l3.4,-3.4l1.6,1.6l-5,5z"/>
+</vector>

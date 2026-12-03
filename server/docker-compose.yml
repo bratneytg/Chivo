@@ -1,0 +1,8 @@
+services:
+  chivo:
+    build: .
+    container_name: chivo
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8795:8795"
