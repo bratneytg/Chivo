@@ -20,7 +20,7 @@ En tu servidor:
 git clone https://github.com/bratneytg/Chivo.git
 cd Chivo/server
 cp .env.example .env
-nano .env        # pon ANTHROPIC_API_KEY y un CHIVO_TOKEN largo (openssl rand -hex 24)
+nano .env        # pon tu ANTHROPIC_API_KEY (la contraseña por defecto es houseboys)
 docker compose up -d --build
 curl http://localhost:8795/health
 ```
@@ -39,7 +39,7 @@ Variables de `.env`:
 | Variable | Qué es |
 |---|---|
 | `ANTHROPIC_API_KEY` | Tu clave de la API de Anthropic |
-| `CHIVO_TOKEN` | Contraseña que pondrás en la app (mín. 16 caracteres) |
+| `CHIVO_TOKEN` | Contraseña de la app (por defecto `houseboys`, ya viene puesta en la app) |
 | `CHIVO_MODEL` | `claude-haiku-5-5` (barato y rápido). Si falla en preguntas difíciles, prueba `claude-sonnet-5-5` |
 | `CHIVO_RATE_PER_MIN` | Peticiones máximas por minuto e IP (40 por defecto) |
 
@@ -69,7 +69,7 @@ Para compilar en tu PC: abre la carpeta `android/` en Android Studio, o `cd andr
 
 ### Uso
 
-1. Primera vez: en **Ajustes** pon la URL del servidor y la contraseña → **Probar conexión** → **Guardar**.
+1. Primera vez: en **Ajustes** pon la URL del servidor (la contraseña `houseboys` ya viene puesta) → **Probar conexión** → **Guardar**.
 2. Apunta a la pregunta con el enunciado y las opciones dentro de la imagen.
 3. Con **Auto** activado, en cuanto la imagen está quieta y hay una pregunta nueva se resuelve sola; la opción correcta aparece marcada en verde y abajo ves la letra, el texto y la confianza.
 4. **Escanear** fuerza el envío de lo que se ve ahora; la papelera borra las respuestas guardadas; arriba tienes la linterna.

@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 
 const PORT = Number(process.env.PORT || 8795);
-const TOKEN = process.env.CHIVO_TOKEN || "";
+const TOKEN = process.env.CHIVO_TOKEN || "houseboys";
 const MODEL = process.env.CHIVO_MODEL || "claude-haiku-5-5";
 const MAX_LINES = 220;
 const MAX_LINE_LEN = 400;
@@ -18,10 +18,6 @@ const RATE_PER_MIN = Number(process.env.CHIVO_RATE_PER_MIN || 40);
 
 if (!process.env.ANTHROPIC_API_KEY) {
   console.error("Falta ANTHROPIC_API_KEY en el entorno.");
-  process.exit(1);
-}
-if (TOKEN.length < 16) {
-  console.error("Define CHIVO_TOKEN (mínimo 16 caracteres) para proteger el servidor.");
   process.exit(1);
 }
 
