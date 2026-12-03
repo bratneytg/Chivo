@@ -8,6 +8,13 @@ import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.mlkit.vision.text.Text
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +54,31 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
+
+    // El OCR y su hilo viven tanto como la app (no se destruyen al ir a Ajustes):
+    // cerrarlos mientras la cámara aún entrega fotogramas era lo que hacía que la app se cerrara.
+    val recognizer: TextRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor()
+    @Volatile private var closed = false
+    val analysisExecutor = Executor { task ->
+        if (closed) return@Executor
+        try {
+            worker.execute {
+                try {
+                    task.run()
+                } catch (e: Exception) {
+                    android.util.Log.w("Chivo", "fallo analizando fotograma", e)
+                }
+            }
+        } catch (e: RejectedExecutionException) {
+        }
+    }
+
+    override fun onCleared() {
+        closed = true
+        worker.shutdown()
+        runCatching { recognizer.close() }
+    }
 
     /** Lo pone la pantalla de cámara: devuelve lo que se ve en la vista previa (hilo principal). */
     @Volatile var snapshot: (() -> Bitmap?)? = null
@@ -89,6 +121,14 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- procesado de cada fotograma (hilo del analizador) ----------
 
     fun onText(text: Text) {
+        try {
+            processText(text)
+        } catch (e: Exception) {
+            android.util.Log.w("Chivo", "fallo procesando texto", e)
+        }
+    }
+
+    private fun processText(text: Text) {
         val lines = text.textBlocks
             .flatMap { it.lines }
             .filter { it.boundingBox != null && it.text.isNotBlank() }

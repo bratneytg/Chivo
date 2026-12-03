@@ -40,7 +40,7 @@ Variables de `.env`:
 |---|---|
 | `ANTHROPIC_API_KEY` | Tu clave de la API de Anthropic |
 | `CHIVO_TOKEN` | Contraseña de la app (por defecto `houseboys`, ya viene puesta en la app) |
-| `CHIVO_MODEL` | `claude-haiku-5-5` (barato y rápido). Si falla en preguntas difíciles, prueba `claude-sonnet-5-5` |
+| `CHIVO_MODEL` | `claude-haiku-5-5` (barato y rápido). Si no está en tu cuenta, el servidor prueba solo `claude-haiku-4-5` y `claude-sonnet-4-5` |
 | `CHIVO_RATE_PER_MIN` | Peticiones máximas por minuto e IP (40 por defecto) |
 
 Actualizar: `git pull && docker compose up -d --build`.
@@ -48,7 +48,7 @@ Actualizar: `git pull && docker compose up -d --build`.
 ### API
 
 - `GET /health` → `{ ok, model }`
-- `GET /api/ping` (con token) → comprueba la contraseña sin gastar IA
+- `GET /api/ping` (con token) → comprueba contraseña, clave, saldo y modelo de Claude (gasta 1 token)
 - `POST /api/solve` con `Authorization: Bearer <CHIVO_TOKEN>`
   ```json
   { "lines": ["1. ¿Capital de Francia?", "a) Madrid", "b) París"], "image": "<jpeg base64 opcional>" }
@@ -74,3 +74,21 @@ Para compilar en tu PC: abre la carpeta `android/` en Android Studio, o `cd andr
 3. Con **Auto** activado, en cuanto la imagen está quieta y hay una pregunta nueva se resuelve sola; la opción correcta aparece marcada en verde y abajo ves la letra, el texto y la confianza.
 4. **Escanear** fuerza el envío de lo que se ve ahora; la papelera borra las respuestas guardadas; arriba tienes la linterna.
 5. Activa **Enviar también la imagen** en Ajustes si las preguntas tienen fórmulas, gráficos o dibujos.
+
+## Si algo falla
+
+En la app, **Ajustes → Probar conexión** te dice el motivo exacto. En el servidor:
+
+```bash
+docker ps                 # ¿está "chivo" en marcha (Up)?
+docker logs chivo         # al arrancar escribe "✓ Claude OK" o el motivo del fallo
+curl http://localhost:8795/health
+sudo tailscale funnel status   # debe apuntar a http://127.0.0.1:8795
+```
+
+| Mensaje | Solución |
+|---|---|
+| El servidor no responde (502) | El contenedor no está arrancado o Funnel apunta a otro puerto |
+| Falta ANTHROPIC_API_KEY | Ponla en `server/.env` y `docker compose up -d --build` |
+| La ANTHROPIC_API_KEY no es válida | Copia de nuevo la clave de console.anthropic.com, sin espacios ni comillas |
+| No tiene saldo | Añade crédito en console.anthropic.com → Billing |

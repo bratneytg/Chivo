@@ -37,13 +37,45 @@ class ChivoApi(private val prefs: Prefs) {
 
     private fun errorFrom(code: Int, body: String): IOException {
         val msg = runCatching { JSONObject(body).optString("error") }.getOrNull().orEmpty()
+        if (msg.isNotBlank() && code != 401) return IOException(msg)
         return IOException(
             when (code) {
-                401 -> "Contraseña (token) incorrecta"
+                401 -> "Contraseña incorrecta (no coincide con CHIVO_TOKEN del servidor)"
+                404 -> "No es la dirección de Chivo: revisa la URL del servidor"
                 429 -> "Demasiadas peticiones, espera un momento"
-                else -> "Error del servidor $code ${msg}".trim()
+                502, 503, 504 ->
+                    "El servidor no responde ($code): comprueba que el contenedor está arrancado " +
+                        "(docker ps / docker logs chivo) y que Funnel apunta a http://127.0.0.1:8795"
+                else -> "Error del servidor $code"
             }
         )
+    }
+
+    private fun networkError(e: Exception): IOException = IOException(
+        when (e) {
+            is java.net.UnknownHostException -> "No encuentro el servidor: revisa la URL"
+            is java.net.ConnectException -> "No se puede conectar al servidor (¿apagado o puerto mal?)"
+            is java.net.SocketTimeoutException -> "El servidor tarda demasiado en responder"
+            is javax.net.ssl.SSLException -> "Error de HTTPS: usa https:// con Funnel o http:// con la IP de casa"
+            else -> e.message ?: e.javaClass.simpleName
+        }
+    )
+
+    private fun <T> call(req: Request, parse: (String) -> T): T {
+        val resp = try {
+            client.newCall(req).execute()
+        } catch (e: IOException) {
+            throw networkError(e)
+        }
+        resp.use {
+            val body = it.body?.string().orEmpty()
+            if (!it.isSuccessful) throw errorFrom(it.code, body)
+            return try {
+                parse(body)
+            } catch (e: org.json.JSONException) {
+                throw IOException("Respuesta rara del servidor: ¿la URL apunta a Chivo?")
+            }
+        }
     }
 
     suspend fun solve(lines: List<String>, imageJpegBase64: String?): List<SolvedItem> =
@@ -55,9 +87,7 @@ class ChivoApi(private val prefs: Prefs) {
                 .header("Authorization", "Bearer " + prefs.token.trim())
                 .post(json.toString().toRequestBody("application/json".toMediaType()))
                 .build()
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw errorFrom(resp.code, body)
+            call(req) { body ->
                 val arr = JSONObject(body).optJSONArray("items") ?: JSONArray()
                 (0 until arr.length()).map { i ->
                     val o = arr.getJSONObject(i)
@@ -73,17 +103,20 @@ class ChivoApi(private val prefs: Prefs) {
             }
         }
 
-    /** Comprueba servidor y contraseña sin gastar llamadas a la IA. */
+    /** Comprueba servidor, contraseña y que Claude responde (gasta 1 token). */
     suspend fun ping(): String = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url(base() + "/api/ping")
             .header("Authorization", "Bearer " + prefs.token.trim())
             .get()
             .build()
-        client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw errorFrom(resp.code, body)
-            "Conectado · modelo " + JSONObject(body).optString("model")
+        call(req) { body ->
+            val o = JSONObject(body)
+            if (o.optBoolean("ok")) {
+                "Todo OK · modelo " + o.optString("model")
+            } else {
+                throw IOException("Servidor conectado, pero Claude falla: " + o.optString("error"))
+            }
         }
     }
 }

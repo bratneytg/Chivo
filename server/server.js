@@ -9,19 +9,65 @@ import Anthropic from "@anthropic-ai/sdk";
 
 const PORT = Number(process.env.PORT || 8795);
 const TOKEN = process.env.CHIVO_TOKEN || "houseboys";
-const MODEL = process.env.CHIVO_MODEL || "claude-haiku-5-5";
+// Si el primer modelo no existe en tu cuenta, se prueba automáticamente el siguiente
+const MODELS = [...new Set([process.env.CHIVO_MODEL, "claude-haiku-5-5", "claude-haiku-4-5", "claude-sonnet-4-5"].filter(Boolean))];
+let modelIdx = 0;
+const currentModel = () => MODELS[modelIdx];
 const MAX_LINES = 220;
 const MAX_LINE_LEN = 400;
 const MAX_IMAGE_B64 = 3_000_000; // ~2,2 MB de JPEG
 const CACHE_MAX = 1000;
 const RATE_PER_MIN = Number(process.env.CHIVO_RATE_PER_MIN || 40);
 
-if (!process.env.ANTHROPIC_API_KEY) {
-  console.error("Falta ANTHROPIC_API_KEY en el entorno.");
-  process.exit(1);
+const API_KEY = (process.env.ANTHROPIC_API_KEY || "").trim();
+// No se cierra si falta la clave: así la app puede mostrar el motivo en vez de un 502 sin explicación
+const anthropic = API_KEY ? new Anthropic({ apiKey: API_KEY, maxRetries: 2 }) : null;
+
+/** Traduce los errores de la API de Claude a un mensaje claro para la app. */
+function explainError(e) {
+  if (!anthropic) return "Falta ANTHROPIC_API_KEY en el .env del servidor";
+  const status = e?.status;
+  const text = String(e?.error?.error?.message || e?.message || "");
+  if (status === 401) return "La ANTHROPIC_API_KEY del servidor no es válida";
+  if (status === 403) return "La clave de Anthropic no tiene permiso para usar la API";
+  if (status === 400 && /credit|balance|billing/i.test(text)) return "Tu cuenta de Anthropic no tiene saldo (console.anthropic.com → Billing)";
+  if (status === 404) return "El modelo " + currentModel() + " no está disponible en tu cuenta";
+  if (status === 429) return "Límite de la API de Anthropic alcanzado, espera un poco";
+  if (status === 529 || status === 503) return "La API de Claude está saturada, prueba en unos segundos";
+  if (!status) return "El servidor no puede conectar con api.anthropic.com (" + (e?.cause?.code || e?.code || text || "sin red") + ")";
+  return "Error de la API de Claude " + status + ": " + text.slice(0, 160);
 }
 
-const anthropic = new Anthropic();
+/** Llama a Claude; si el modelo no existe (404) prueba el siguiente de la lista. */
+async function callClaude(params) {
+  if (!anthropic) throw new Error("sin clave");
+  for (;;) {
+    try {
+      return await anthropic.messages.create({ ...params, model: currentModel() });
+    } catch (e) {
+      if (e?.status === 404 && modelIdx < MODELS.length - 1) {
+        console.warn(`Modelo ${currentModel()} no disponible, pruebo ${MODELS[modelIdx + 1]}`);
+        modelIdx++;
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
+/** Comprobación barata (1 token) de que la clave, el saldo y el modelo funcionan. */
+let lastCheck = { at: 0, error: null };
+async function checkClaude(force = false) {
+  if (!force && Date.now() - lastCheck.at < 60_000) return lastCheck.error;
+  let error = null;
+  try {
+    await callClaude({ max_tokens: 1, messages: [{ role: "user", content: "ok" }] });
+  } catch (e) {
+    error = explainError(e);
+  }
+  lastCheck = { at: Date.now(), error };
+  return error;
+}
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", true);
@@ -124,8 +170,7 @@ async function solve(lines, imageB64) {
   }
   content.push({ type: "text", text: `Líneas OCR:\n${numbered}` });
 
-  const msg = await anthropic.messages.create({
-    model: MODEL,
+  const msg = await callClaude({
     max_tokens: 1500,
     system: SYSTEM,
     tools: [TOOL],
@@ -159,10 +204,15 @@ async function solve(lines, imageB64) {
 
 // ---------- rutas ----------
 
-app.get(["/health", "/chivo/health"], (_req, res) => res.json({ ok: true, model: MODEL }));
+app.get(["/health", "/chivo/health"], (_req, res) =>
+  res.json({ ok: true, model: currentModel(), apiKey: !!anthropic })
+);
 
 // Comprueba la contraseña sin gastar llamadas a la IA (lo usa "Probar conexión" en la app)
-app.get(["/api/ping", "/chivo/api/ping"], auth, (_req, res) => res.json({ ok: true, model: MODEL }));
+app.get(["/api/ping", "/chivo/api/ping"], auth, async (_req, res) => {
+  const error = await checkClaude(true);
+  res.json({ ok: !error, model: currentModel(), error });
+});
 
 app.post(["/api/solve", "/chivo/api/solve"], auth, async (req, res) => {
   const ip = req.ip || "?";
@@ -181,7 +231,7 @@ app.post(["/api/solve", "/chivo/api/solve"], auth, async (req, res) => {
 
   const key = crypto
     .createHash("sha256")
-    .update(MODEL + "\n" + clean.join("\n").toLowerCase() + (img ? "\nimg" : ""))
+    .update(currentModel() + "\n" + clean.join("\n").toLowerCase() + (img ? "\nimg" : ""))
     .digest("hex");
   const hit = cacheGet(key);
   if (hit) return res.json({ ...hit, cached: true, ms: 0 });
@@ -198,9 +248,14 @@ app.post(["/api/solve", "/chivo/api/solve"], auth, async (req, res) => {
     );
     res.json({ ...out, cached: false, ms });
   } catch (e) {
-    console.error("Error llamando a Claude:", e?.status, e?.message);
-    res.status(502).json({ error: "fallo consultando la IA" });
+    const why = explainError(e);
+    console.error("Error llamando a Claude:", e?.status, e?.message, "→", why);
+    res.status(502).json({ error: why });
   }
 });
 
-app.listen(PORT, "0.0.0.0", () => console.log(`Chivo escuchando en :${PORT} con modelo ${MODEL}`));
+app.listen(PORT, "0.0.0.0", async () => {
+  console.log(`Chivo escuchando en :${PORT}`);
+  const error = await checkClaude(true);
+  console.log(error ? `⚠ Claude NO funciona: ${error}` : `✓ Claude OK con el modelo ${currentModel()}`);
+});

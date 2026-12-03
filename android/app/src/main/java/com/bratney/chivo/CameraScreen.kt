@@ -68,9 +68,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import java.util.concurrent.Executors
 
 @Composable
 fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
@@ -79,8 +76,8 @@ fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     var torch by remember { mutableStateOf(false) }
 
-    val executor = remember { Executors.newSingleThreadExecutor() }
-    val recognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    val executor = vm.analysisExecutor
+    val recognizer = vm.recognizer
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -111,7 +108,8 @@ fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
                     ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED,
                     executor,
                 ) { result ->
-                    result?.getValue(recognizer)?.let { vm.onText(it) }
+                    val text = runCatching { result?.getValue(recognizer) }.getOrNull()
+                    if (text != null) vm.onText(text)
                 },
             )
         }
@@ -123,14 +121,7 @@ fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
         vm.snapshot = { previewView.bitmap }
         onDispose {
             vm.snapshot = null
-            controller.unbind()
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            controller.clearImageAnalysisAnalyzer()
-            recognizer.close()
-            executor.shutdown()
+            runCatching { controller.unbind() }
         }
     }
 
