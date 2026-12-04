@@ -39,6 +39,8 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
     var url by remember { mutableStateOf(prefs.serverUrl) }
     var token by remember { mutableStateOf(prefs.token) }
     var sendImage by remember { mutableStateOf(prefs.sendImage) }
+    var precise by remember { mutableStateOf(prefs.precise) }
+    var explain by remember { mutableStateOf(prefs.explain) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -47,6 +49,8 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
         prefs.serverUrl = url
         prefs.token = token
         prefs.sendImage = sendImage
+        prefs.precise = precise
+        prefs.explain = explain
     }
 
     Column(
@@ -80,6 +84,18 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
         )
         Spacer(Modifier.height(16.dp))
 
+        SettingSwitch(
+            "Modo preciso (Sonnet)",
+            "Acierta más en preguntas difíciles de AWS (Professional/Specialty). Más lento y más caro.",
+            precise,
+        ) { precise = it }
+        Spacer(Modifier.height(12.dp))
+        SettingSwitch(
+            "Explicar la respuesta",
+            "Por qué es la correcta y el concepto clave de AWS, para estudiar.",
+            explain,
+        ) { explain = it }
+        Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Enviar también la imagen", color = Color.White)
@@ -120,11 +136,24 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
 
         Spacer(Modifier.height(32.dp))
         Text(
-            "Cómo funciona: el móvil lee el texto con la cámara (sin internet) y, cuando detecta una " +
-                "pregunta tipo test nueva, la manda a tu servidor, que pregunta a Claude cuál es la opción " +
-                "correcta. La respuesta se marca en verde sobre la imagen y sigue a la cámara.",
+            "Entrenamiento para exámenes de AWS. El móvil lee el texto con la cámara y cada 3 s manda la " +
+                "pregunta del centro a tu servidor, que la resuelve con Claude. Respuesta única y múltiple " +
+                "(elige 2/3) se marcan en verde, los pasos a ordenar en azul con su número y las parejas " +
+                "en ámbar.",
             color = Color(0xFF9AA0AA),
             fontSize = 13.sp,
         )
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White)
+            Text(subtitle, color = Color(0xFF9AA0AA), fontSize = 12.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

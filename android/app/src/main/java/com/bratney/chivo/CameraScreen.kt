@@ -1,5 +1,6 @@
 package com.bratney.chivo
 
+import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.util.Size
@@ -14,22 +15,22 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -50,15 +51,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size as GSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +70,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.geometry.Size as GSize
+
+val OrderBlue = Color(0xFF4DA3FF)
+val MatchAmber = Color(0xFFFFC857)
+
+fun colorOf(kind: MarkKind) = when (kind) {
+    MarkKind.CORRECT -> ChivoGreen
+    MarkKind.ORDER -> OrderBlue
+    MarkKind.MATCH -> MatchAmber
+}
 
 @Composable
 fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
@@ -75,9 +87,8 @@ fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by vm.state.collectAsStateWithLifecycle()
     var torch by remember { mutableStateOf(false) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    val executor = vm.analysisExecutor
-    val recognizer = vm.recognizer
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -90,7 +101,7 @@ fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
             previewResolutionSelector = ResolutionSelector.Builder()
                 .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
                 .build()
-            // Resolución alta para que el OCR lea bien la letra pequeña
+            // Resolución alta para que el OCR lea bien la letra pequeña de las preguntas largas de AWS
             imageAnalysisResolutionSelector = ResolutionSelector.Builder()
                 .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
                 .setResolutionStrategy(
@@ -102,13 +113,13 @@ fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
                 .build()
             imageAnalysisBackpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
             setImageAnalysisAnalyzer(
-                executor,
+                vm.analysisExecutor,
                 MlKitAnalyzer(
-                    listOf(recognizer),
+                    listOf(vm.recognizer),
                     ImageAnalysis.COORDINATE_SYSTEM_VIEW_REFERENCED,
-                    executor,
+                    vm.analysisExecutor,
                 ) { result ->
-                    val text = runCatching { result?.getValue(recognizer) }.getOrNull()
+                    val text = runCatching { result?.getValue(vm.recognizer) }.getOrNull()
                     if (text != null) vm.onText(text)
                 },
             )
@@ -125,56 +136,96 @@ fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
         }
     }
 
-    val density = LocalDensity.current
-    val labelPaint = remember {
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.BLACK
-            typeface = Typeface.DEFAULT_BOLD
-            textSize = with(density) { 16.sp.toPx() }
+    // La estructura es la misma en vertical y horizontal (solo cambian tamaños), así la cámara no se reinicia
+    // al girar. Vertical: cámara arriba y panel abajo. Horizontal: cámara a la izquierda y panel a la derecha,
+    // sin tapar la pregunta.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .safeDrawingPadding()
+    ) {
+        val cameraMod = if (landscape) {
+            Modifier.fillMaxHeight().fillMaxWidth(0.62f).align(Alignment.CenterStart)
+        } else {
+            Modifier.fillMaxWidth().fillMaxHeight(0.64f).align(Alignment.TopCenter)
         }
-    }
-
-    Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-
-        // Marcas verdes sobre la opción correcta
-        Canvas(Modifier.fillMaxSize()) {
-            val pad = 6.dp.toPx()
-            val corner = CornerRadius(8.dp.toPx())
-            for (h in state.highlights) {
-                val left = h.box.left - pad
-                val top = h.box.top - pad
-                val w = h.box.width() + pad * 2
-                val hgt = h.box.height() + pad * 2
-                drawRoundRect(ChivoGreen.copy(alpha = 0.28f), Offset(left, top), GSize(w, hgt), corner)
-                drawRoundRect(ChivoGreen, Offset(left, top), GSize(w, hgt), corner, style = Stroke(3.dp.toPx()))
-                val tag = "✓ " + h.label.uppercase()
-                val tw = labelPaint.measureText(tag) + 12.dp.toPx()
-                val th = 24.dp.toPx()
-                val tx = (left - tw - 4.dp.toPx()).coerceAtLeast(0f)
-                val ty = top + (hgt - th) / 2
-                drawRoundRect(ChivoGreen, Offset(tx, ty), GSize(tw, th), CornerRadius(th / 2))
-                drawIntoCanvas {
-                    it.nativeCanvas.drawText(tag, tx + 6.dp.toPx(), ty + th * 0.72f, labelPaint)
-                }
-            }
+        val panelMod = if (landscape) {
+            Modifier.fillMaxHeight().fillMaxWidth(0.38f).align(Alignment.CenterEnd)
+        } else {
+            Modifier.fillMaxWidth().fillMaxHeight(0.36f).align(Alignment.BottomCenter)
         }
 
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Box(
+            cameraMod
+                .clipToBounds()
+                .onSizeChanged { vm.setViewSize(it.width, it.height) }
+        ) {
+            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+            MarksOverlay(state.highlights)
             TopBar(
                 state = state,
                 torch = torch,
                 onTorch = { torch = !torch; controller.enableTorch(torch) },
                 onSettings = onSettings,
             )
-            Spacer(Modifier.weight(1f))
-            BottomPanel(
-                state = state,
-                onScan = vm::scanNow,
-                onAuto = vm::setAuto,
-                onClear = vm::clear,
-                onDismissError = vm::dismissError,
+            // Punto de mira: la pregunta más cercana al centro es la que se resuelve
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.55f))
             )
+        }
+
+        AnswerPanel(
+            modifier = panelMod,
+            state = state,
+            onScan = vm::scanNow,
+            onAuto = vm::setAuto,
+            onClear = vm::clear,
+            onDismissError = vm::dismissError,
+        )
+    }
+}
+
+@Composable
+private fun MarksOverlay(highlights: List<Highlight>) {
+    val density = LocalDensity.current
+    val labelPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.BLACK
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = with(density) { 14.sp.toPx() }
+        }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val pad = 5.dp.toPx()
+        val corner = CornerRadius(8.dp.toPx())
+        for (h in highlights) {
+            val c = colorOf(h.kind)
+            val left = (h.box.left - pad).coerceAtLeast(0f)
+            val top = h.box.top - pad
+            val w = (h.box.right + pad).coerceAtMost(size.width) - left
+            val hgt = h.box.height() + pad * 2
+            if (w <= 0f) continue
+            drawRoundRect(c.copy(alpha = 0.25f), Offset(left, top), GSize(w, hgt), corner)
+            drawRoundRect(c, Offset(left, top), GSize(w, hgt), corner, style = Stroke(3.dp.toPx()))
+
+            // Etiqueta: a la izquierda de la opción si cabe; si no, encima, dentro de la pantalla
+            val tw = labelPaint.measureText(h.badge) + 12.dp.toPx()
+            val th = 22.dp.toPx()
+            var tx = left - tw - 4.dp.toPx()
+            var ty = top + minOf(hgt, 3 * th) / 2 - th / 2
+            if (tx < 0f) {
+                tx = left.coerceAtMost(size.width - tw).coerceAtLeast(0f)
+                ty = (top - th - 2.dp.toPx()).coerceAtLeast(0f)
+            }
+            drawRoundRect(c, Offset(tx, ty), GSize(tw, th), CornerRadius(th / 2))
+            drawIntoCanvas {
+                it.nativeCanvas.drawText(h.badge, tx + 6.dp.toPx(), ty + th * 0.72f, labelPaint)
+            }
         }
     }
 }
@@ -188,9 +239,8 @@ private fun TopBar(state: UiState, torch: Boolean, onTorch: () -> Unit, onSettin
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val (txt, color) = when {
-            state.busy -> "Resolviendo…" to Color(0xFFFFC857)
+            state.busy -> "Resolviendo…" to MatchAmber
             !state.auto -> "Live en pausa" to Color(0xFF9AA0AA)
-            state.quizInView -> "Buscando · pregunta a la vista" to ChivoGreen
             else -> "Buscando preguntas…" to ChivoGreen
         }
         Row(
@@ -206,7 +256,7 @@ private fun TopBar(state: UiState, torch: Boolean, onTorch: () -> Unit, onSettin
                 Box(Modifier.size(10.dp).clip(CircleShape).background(color))
             }
             Spacer(Modifier.width(8.dp))
-            Text(txt, color = Color.White, fontSize = 14.sp)
+            Text(txt, color = Color.White, fontSize = 14.sp, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
         RoundIcon(onClick = onTorch) {
@@ -230,7 +280,8 @@ private fun RoundIcon(onClick: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun BottomPanel(
+private fun AnswerPanel(
+    modifier: Modifier,
     state: UiState,
     onScan: () -> Unit,
     onAuto: (Boolean) -> Unit,
@@ -238,48 +289,52 @@ private fun BottomPanel(
     onDismissError: () -> Unit,
 ) {
     Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(8.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xE6101318))
+        modifier
+            .padding(6.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF101318))
             .padding(12.dp),
     ) {
-        state.error?.let {
-            Text(
-                "⚠ $it",
-                color = Color(0xFFFF7A7A),
-                fontSize = 13.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onDismissError() }
-                    .padding(bottom = 8.dp),
-            )
-        }
-        state.info?.let {
-            Text(it, color = Color(0xFFBBBBBB), fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
-        }
-
-        if (state.cards.isEmpty()) {
-            Text(
-                "Encuadra el enunciado y sus opciones. La respuesta correcta se marcará en verde.",
-                color = Color(0xFFBBBBBB),
-                fontSize = 14.sp,
-            )
-        } else {
-            LazyColumn(Modifier.heightIn(max = 190.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(state.cards) { i, c -> AnswerRow(c, big = i == 0) }
+        // Contenido desplazable: la explicación puede ser larga
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
+            state.error?.let {
+                Text(
+                    "⚠ $it",
+                    color = Color(0xFFFF7A7A),
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onDismissError() }
+                        .padding(bottom = 8.dp),
+                )
+            }
+            state.info?.let {
+                Text(it, color = Color(0xFFBBBBBB), fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            val a = state.answer
+            if (a == null) {
+                Text(
+                    "Pon la pregunta en el centro (punto blanco) con todas sus opciones a la vista. " +
+                        "Verde = correcta · Azul = orden · Ámbar = pareja.",
+                    color = Color(0xFFBBBBBB),
+                    fontSize = 14.sp,
+                )
+            } else {
+                AnswerContent(a)
             }
         }
 
-        Spacer(Modifier.padding(top = 10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledTonalButton(onClick = onScan, enabled = !state.busy) {
                 Icon(Icons.Filled.CenterFocusStrong, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Escanear")
+                Text("Escanear", maxLines = 1)
             }
-            Spacer(Modifier.width(8.dp))
             IconButton(onClick = onClear) { Icon(Icons.Filled.DeleteSweep, "Limpiar", tint = Color.White) }
             Spacer(Modifier.weight(1f))
             Text("Auto", color = Color.White, fontSize = 14.sp)
@@ -290,46 +345,63 @@ private fun BottomPanel(
 }
 
 @Composable
-private fun AnswerRow(c: AnswerCard, big: Boolean) {
+private fun AnswerContent(a: AnswerView) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(if (big) 52.dp else 36.dp)
-                .clip(CircleShape)
-                .background(ChivoGreen),
-            contentAlignment = Alignment.Center,
-        ) {
+        val color = colorOf(a.options.firstOrNull()?.kind ?: MarkKind.CORRECT)
+        Text(
+            a.typeLabel,
+            color = color,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val pct = (a.confidence * 100).toInt()
+        Text("$pct%", color = if (pct >= 70) ChivoGreen else MatchAmber, fontSize = 12.sp)
+    }
+    if (a.question.isNotBlank()) {
+        Text(
+            a.question,
+            color = Color(0xFF9AA0AA),
+            fontSize = 12.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+        )
+    }
+    for (o in a.options) {
+        Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(colorOf(o.kind)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(o.badge, color = Color(0xFF0F1115), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+            }
+            Spacer(Modifier.width(10.dp))
             Text(
-                c.label.ifBlank { "✓" },
-                color = Color(0xFF0F1115),
-                fontWeight = FontWeight.Bold,
-                fontSize = if (big) 24.sp else 16.sp,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                c.answer,
+                o.text,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = if (big) 17.sp else 14.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                c.question,
-                color = Color(0xFF9AA0AA),
-                fontSize = 12.sp,
-                maxLines = 1,
+                fontSize = 14.sp,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        val pct = (c.confidence * 100).toInt()
+    }
+    if (a.topic.isNotBlank()) {
         Text(
-            "$pct%",
-            color = if (pct >= 70) ChivoGreen else Color(0xFFFFC857),
-            fontSize = 13.sp,
+            "Clave: ${a.topic}",
+            color = OrderBlue,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(top = 8.dp),
         )
+    }
+    if (a.explanation.isNotBlank()) {
+        Spacer(Modifier.height(4.dp))
+        Text(a.explanation, color = Color(0xFFCCCCCC), fontSize = 13.sp)
     }
 }

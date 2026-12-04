@@ -19,5 +19,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("send_image", false)
         set(v) = sp.edit().putBoolean("send_image", v).apply()
 
+    /** Usa el modelo potente (Sonnet) en vez del rápido (Haiku): más acierto en AWS, más caro. */
+    var precise: Boolean
+        get() = sp.getBoolean("precise", false)
+        set(v) = sp.edit().putBoolean("precise", v).apply()
+
+    /** Pide una explicación corta de la respuesta (para estudiar). */
+    var explain: Boolean
+        get() = sp.getBoolean("explain", true)
+        set(v) = sp.edit().putBoolean("explain", v).apply()
+
     val isConfigured: Boolean get() = serverUrl.isNotBlank() && token.isNotBlank()
 }

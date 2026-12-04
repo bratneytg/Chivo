@@ -11,12 +11,24 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-data class SolvedItem(
-    val questionLine: Int,
-    val answerLine: Int,
+data class SolvedAnswer(
+    val startLine: Int,
+    val endLine: Int,
     val label: String,
-    val answer: String,
+    val text: String,
+    val order: Int?,
+    val match: String?,
+)
+
+/** Pregunta de examen resuelta. type: single | multiple | ordering | matching */
+data class SolvedItem(
+    val type: String,
+    val questionLine: Int,
     val question: String,
+    val select: Int,
+    val answers: List<SolvedAnswer>,
+    val explanation: String,
+    val topic: String,
     val confidence: Double,
 )
 
@@ -78,35 +90,55 @@ class ChivoApi(private val prefs: Prefs) {
         }
     }
 
-    suspend fun solve(lines: List<String>, imageJpegBase64: String?): List<SolvedItem> =
-        withContext(Dispatchers.IO) {
-            val json = JSONObject().put("lines", JSONArray(lines))
-            if (imageJpegBase64 != null) json.put("image", imageJpegBase64)
-            val req = Request.Builder()
-                .url(base() + "/api/solve")
-                .header("Authorization", "Bearer " + prefs.token.trim())
-                .post(json.toString().toRequestBody("application/json".toMediaType()))
-                .build()
-            call(req) { body ->
-                val arr = JSONObject(body).optJSONArray("items") ?: JSONArray()
-                (0 until arr.length()).map { i ->
-                    val o = arr.getJSONObject(i)
-                    SolvedItem(
-                        questionLine = o.optInt("question_line", -1),
-                        answerLine = o.optInt("answer_line", -1),
-                        label = o.optString("label"),
-                        answer = o.optString("answer"),
-                        question = o.optString("question"),
-                        confidence = o.optDouble("confidence", 0.0),
-                    )
-                }.filter { it.answerLine in lines.indices && it.questionLine in lines.indices }
-            }
+    suspend fun solve(
+        lines: List<String>,
+        imageJpegBase64: String?,
+        focus: Int?,
+    ): List<SolvedItem> = withContext(Dispatchers.IO) {
+        val json = JSONObject()
+            .put("lines", JSONArray(lines))
+            .put("explain", prefs.explain)
+            .put("precise", prefs.precise)
+        if (focus != null) json.put("focus", focus)
+        if (imageJpegBase64 != null) json.put("image", imageJpegBase64)
+        val req = Request.Builder()
+            .url(base() + "/api/solve")
+            .header("Authorization", "Bearer " + prefs.token.trim())
+            .post(json.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        call(req) { body ->
+            val arr = JSONObject(body).optJSONArray("items") ?: JSONArray()
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val ans = o.optJSONArray("answers") ?: JSONArray()
+                SolvedItem(
+                    type = o.optString("type", "single"),
+                    questionLine = o.optInt("question_line", -1),
+                    question = o.optString("question"),
+                    select = o.optInt("select", 1),
+                    answers = (0 until ans.length()).map { j ->
+                        val a = ans.getJSONObject(j)
+                        SolvedAnswer(
+                            startLine = a.optInt("start_line", -1),
+                            endLine = a.optInt("end_line", a.optInt("start_line", -1)),
+                            label = a.optString("label"),
+                            text = a.optString("text"),
+                            order = if (a.has("order")) a.optInt("order") else null,
+                            match = a.optString("match").ifBlank { null },
+                        )
+                    }.filter { it.startLine in lines.indices },
+                    explanation = o.optString("explanation"),
+                    topic = o.optString("topic"),
+                    confidence = o.optDouble("confidence", 0.0),
+                )
+            }.filter { it.questionLine in lines.indices && it.answers.isNotEmpty() }
         }
+    }
 
     /** Comprueba servidor, contraseña y que Claude responde (gasta 1 token). */
     suspend fun ping(): String = withContext(Dispatchers.IO) {
         val req = Request.Builder()
-            .url(base() + "/api/ping")
+            .url(base() + "/api/ping" + if (prefs.precise) "?precise=1" else "")
             .header("Authorization", "Bearer " + prefs.token.trim())
             .get()
             .build()

@@ -1,6 +1,20 @@
 # Chivo
 
-App Android que lee preguntas tipo test con la cámara y marca en verde la opción correcta, en directo.
+App Android de **entrenamiento para exámenes de certificación de AWS**: lee con la cámara la pregunta de un examen
+de práctica y marca en directo la respuesta, con una explicación corta para estudiar.
+
+Tipos de pregunta de AWS que entiende:
+
+| Tipo | Ejemplo | Cómo se marca |
+|---|---|---|
+| Respuesta única | 4 opciones, una correcta | Verde `✓ B` |
+| Respuesta múltiple | "Choose TWO / Select THREE" | Verde en cada una de las N correctas |
+| Ordenar | "Select the correct order of steps" | Azul con el número de posición `1` `2` `3` |
+| Emparejar | "Match each service to…" | Ámbar con la pareja `→ Object storage` |
+| Case study | Varias preguntas sobre un escenario | Cada pregunta según su tipo |
+
+Las opciones largas que ocupan varias líneas se marcan enteras. Se resuelve siempre la pregunta que está en el
+**centro de la cámara** (punto blanco) y en pantalla solo queda la última respuesta.
 
 - **El móvil** lee el texto con OCR (ML Kit, sin internet), detecta cuándo hay una pregunta tipo test nueva y estable, y solo entonces la envía al servidor.
 - **El servidor** (`server/`) recibe las líneas de texto (y opcionalmente una foto), le pregunta a Claude cuál es la opción correcta de cada pregunta visible y devuelve la línea exacta que hay que marcar.
@@ -41,7 +55,8 @@ Variables de `.env`:
 | `ANTHROPIC_API_KEY` | Tu clave de la API de Anthropic |
 | `CHIVO_TOKEN` | Contraseña de la app (por defecto `houseboys`, ya viene puesta en la app) |
 | `CHIVO_MODEL` | `claude-haiku-5-5` (barato y rápido). Si no está en tu cuenta, el servidor prueba solo `claude-haiku-4-5` y `claude-sonnet-4-5` |
-| `CHIVO_RATE_PER_MIN` | Peticiones máximas por minuto e IP (40 por defecto) |
+| `CHIVO_MODEL_PRECISE` | Modelo del "Modo preciso" de la app (`claude-sonnet-5-5` por defecto) |
+| `CHIVO_RATE_PER_MIN` | Peticiones máximas por minuto e IP (60 por defecto) |
 
 Actualizar: `git pull && docker compose up -d --build`.
 
