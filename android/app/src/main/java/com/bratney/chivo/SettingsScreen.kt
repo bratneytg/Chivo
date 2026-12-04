@@ -41,6 +41,7 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
     var sendImage by remember { mutableStateOf(prefs.sendImage) }
     var precise by remember { mutableStateOf(prefs.precise) }
     var explain by remember { mutableStateOf(prefs.explain) }
+    var keepOn by remember { mutableStateOf(prefs.keepScreenOn) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -51,6 +52,7 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
         prefs.sendImage = sendImage
         prefs.precise = precise
         prefs.explain = explain
+        prefs.keepScreenOn = keepOn
     }
 
     Column(
@@ -89,6 +91,12 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
             "El modelo más potente, para preguntas difíciles de AWS (Professional/Specialty). Más lento y bastante más caro.",
             precise,
         ) { precise = it }
+        Spacer(Modifier.height(12.dp))
+        SettingSwitch(
+            "Pantalla siempre encendida en live",
+            "La pantalla no se apaga mientras el modo Auto está activo. Con Auto apagado vuelve a ser la normal.",
+            keepOn,
+        ) { keepOn = it }
         Spacer(Modifier.height(12.dp))
         SettingSwitch(
             "Explicar la respuesta",

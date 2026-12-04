@@ -29,5 +29,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("explain", true)
         set(v) = sp.edit().putBoolean("explain", v).apply()
 
+    /** Mantener la pantalla encendida mientras el live está activo. */
+    var keepScreenOn: Boolean
+        get() = sp.getBoolean("keep_screen_on", true)
+        set(v) = sp.edit().putBoolean("keep_screen_on", v).apply()
+
     val isConfigured: Boolean get() = serverUrl.isNotBlank() && token.isNotBlank()
 }

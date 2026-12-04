@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -126,6 +127,14 @@ fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
                 },
             )
         }
+    }
+
+    // Pantalla siempre encendida mientras el live está activo (si está activado en Ajustes)
+    val view = LocalView.current
+    val keepOn = remember { vm.prefs.keepScreenOn }
+    DisposableEffect(keepOn, state.auto) {
+        view.keepScreenOn = keepOn && state.auto
+        onDispose { view.keepScreenOn = false }
     }
 
     DisposableEffect(lifecycleOwner) {
