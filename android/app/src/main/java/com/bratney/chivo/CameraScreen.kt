@@ -74,9 +74,11 @@ import androidx.compose.ui.geometry.Size as GSize
 
 val OrderBlue = Color(0xFF4DA3FF)
 val MatchAmber = Color(0xFFFFC857)
+val FalseRed = Color(0xFFFF6B6B)
 
 fun colorOf(kind: MarkKind) = when (kind) {
     MarkKind.CORRECT -> ChivoGreen
+    MarkKind.FALSE -> FalseRed
     MarkKind.ORDER -> OrderBlue
     MarkKind.MATCH -> MatchAmber
 }
@@ -320,7 +322,7 @@ private fun AnswerPanel(
             if (a == null) {
                 Text(
                     "Pon la pregunta en el centro (punto blanco) con todas sus opciones a la vista. " +
-                        "Verde = correcta · Azul = orden · Ámbar = pareja.",
+                        "Verde = correcta/verdadera · Rojo = falsa · Azul = orden · Ámbar = pareja.",
                     color = Color(0xFFBBBBBB),
                     fontSize = 14.sp,
                 )

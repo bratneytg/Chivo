@@ -24,8 +24,8 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
-/** Qué se dibuja: verde = correcta, azul = posición al ordenar, ámbar = pareja al emparejar. */
-enum class MarkKind { CORRECT, ORDER, MATCH }
+/** Qué se dibuja: verde = correcta/verdadera, rojo = falsa, azul = posición al ordenar, ámbar = pareja. */
+enum class MarkKind { CORRECT, FALSE, ORDER, MATCH }
 
 data class Highlight(val box: Rect, val badge: String, val kind: MarkKind)
 
@@ -253,7 +253,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
                 if (item != null) {
                     // Solo queda en pantalla la última pregunta: la anterior se borra
-                    current = Current(norms[item.questionLine], item.answers.map { toMark(item, it, norms) })
+                    current = Current(norms[item.questionLine], item.answers.flatMap { toMarks(item, it, norms) })
                     answeredFingerprint = fp
                     _state.update { it.copy(answer = toView(item), info = null) }
                 } else if (manual) {
@@ -269,22 +269,33 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun kindOf(item: SolvedItem) = when (item.type) {
+    private fun kindOf(item: SolvedItem, a: SolvedAnswer? = null) = when (item.type) {
         "ordering" -> MarkKind.ORDER
         "matching" -> MarkKind.MATCH
+        "truefalse" -> if (a?.verdict == false) MarkKind.FALSE else MarkKind.CORRECT
         else -> MarkKind.CORRECT
     }
+
+    private fun tfLabel(a: SolvedAnswer) =
+        a.label.ifBlank { if (a.verdict == false) "Falso" else "Verdadero" }
 
     private fun badgeOf(item: SolvedItem, a: SolvedAnswer, index: Int): String = when (item.type) {
         "ordering" -> (a.order ?: (index + 1)).toString()
         "matching" -> "→ " + (a.match ?: "?").let { if (it.length > 22) it.take(21) + "…" else it }
+        "truefalse" -> (if (a.verdict == false) "✗ " else "✓ ") + tfLabel(a).uppercase()
         else -> "✓ " + a.label.uppercase().ifBlank { ('A' + index).toString() }
     }
 
-    private fun toMark(item: SolvedItem, a: SolvedAnswer, norms: List<String>): Mark {
+    private fun toMarks(item: SolvedItem, a: SolvedAnswer, norms: List<String>): List<Mark> {
         val idx = item.answers.indexOf(a)
         val ln = (a.startLine..maxOf(a.startLine, a.endLine)).mapNotNull { norms.getOrNull(it) }
-        return Mark(ln, badgeOf(item, a, idx), kindOf(item))
+        val marks = mutableListOf(Mark(ln, badgeOf(item, a, idx), kindOf(item, a)))
+        // Verdadero/falso con la opción a pulsar a la vista: se marca también esa opción
+        val opt = a.optionLine?.let { norms.getOrNull(it) }
+        if (item.type == "truefalse" && !opt.isNullOrEmpty() && a.optionLine !in a.startLine..a.endLine) {
+            marks += Mark(listOf(opt), "✓", MarkKind.CORRECT)
+        }
+        return marks
     }
 
     private fun toView(item: SolvedItem): AnswerView {
@@ -292,16 +303,22 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
             "multiple" -> "Respuesta múltiple · elige ${item.select}"
             "ordering" -> "Ordenar pasos"
             "matching" -> "Emparejar"
+            "truefalse" -> if (item.answers.size > 1) "Verdadero / Falso · ${item.answers.size} afirmaciones" else "Verdadero / Falso"
             else -> "Respuesta única"
         }
         val options = item.answers.mapIndexed { i, a ->
             val badge = when (item.type) {
                 "ordering" -> (a.order ?: (i + 1)).toString()
                 "matching" -> a.label.uppercase().ifBlank { "•" }
+                "truefalse" -> tfLabel(a).take(1).uppercase()
                 else -> a.label.uppercase().ifBlank { "✓" }
             }
-            val text = if (item.type == "matching") "${a.text}  →  ${a.match ?: "?"}" else a.text
-            OptionView(badge, text, kindOf(item))
+            val text = when (item.type) {
+                "matching" -> "${a.text}  →  ${a.match ?: "?"}"
+                "truefalse" -> "${tfLabel(a)}: ${a.text}"
+                else -> a.text
+            }
+            OptionView(badge, text, kindOf(item, a))
         }
         return AnswerView(typeLabel, item.question, item.topic, options, item.explanation, item.confidence)
     }

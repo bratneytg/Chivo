@@ -16,6 +16,13 @@ TIPOS DE PREGUNTA DE AWS (detecta cuál es):
 - "ordering": ordenar pasos ("Select the correct order", "Ordene los pasos"). Devuelve TODOS los pasos con su posición.
 - "matching": emparejar elementos con categorías/descripciones ("Match each…", "Relacione…"). Devuelve cada
   elemento con la categoría que le corresponde.
+- "truefalse": verdadero/falso (también Sí/No, True/False, Yes/No). Puede ser UNA afirmación con las opciones
+  "Verdadero"/"Falso", o VARIAS afirmaciones que hay que marcar cada una (tabla "Statement | Yes | No").
+  Devuelve una respuesta por afirmación: sus líneas, verdict (true/false), label con la palabra que usa la pregunta
+  para esa respuesta ("Verdadero", "Falso", "Yes", "No", "True"…) y, si se ve la opción a pulsar para ESA afirmación,
+  option_line con su línea. Una afirmación es falsa si CUALQUIER parte de ella es incorrecta (cuidado con
+  "always", "never", "only", "all", "siempre", "nunca", "solo"), con límites o cifras erróneas, o con un servicio
+  que no hace lo que dice.
 - Las preguntas de "case study" son varias preguntas sobre un mismo escenario: trata cada pregunta según su tipo.
 
 CÓMO RAZONAR (como en el examen real):
@@ -30,6 +37,8 @@ CÓMO RAZONAR (como en el examen real):
 - Seguridad → mínimo privilegio, roles de IAM (no claves en código), KMS, Secrets Manager, SCPs, GuardDuty, etc.
 - Aplica el AWS Well-Architected Framework y el modelo de responsabilidad compartida.
 - Descarta opciones con servicios inventados, que no cumplen algún requisito o que añaden trabajo innecesario.
+- ANTES de decidir, rellena "analysis": requisitos y calificador de la pregunta, y por qué cae cada opción descartada.
+  Sé breve pero no te saltes ninguna opción. Después elige. No cambies de opinión sin motivo.
 
 LÍNEAS:
 - question_line: índice de la primera línea del enunciado (no del número de pregunta ni de la interfaz).
@@ -56,7 +65,11 @@ export const TOOL = {
         items: {
           type: "object",
           properties: {
-            type: { type: "string", enum: ["single", "multiple", "ordering", "matching"] },
+            analysis: {
+              type: "string",
+              description: "Razonamiento breve ANTES de responder: requisitos, calificador y descarte de cada opción",
+            },
+            type: { type: "string", enum: ["single", "multiple", "ordering", "matching", "truefalse"] },
             question_line: { type: "integer" },
             question: { type: "string", description: "Enunciado resumido en una línea, en el idioma original" },
             select: { type: "integer", description: "Número de respuestas que pide (1 en single)" },
@@ -71,6 +84,8 @@ export const TOOL = {
                   text: { type: "string", description: "Texto de la opción corrigiendo errores de OCR" },
                   order: { type: "integer", description: "Solo en ordering: posición 1..n" },
                   match: { type: "string", description: "Solo en matching: categoría/descripción emparejada" },
+                  verdict: { type: "boolean", description: "Solo en truefalse: true si la afirmación es verdadera" },
+                  option_line: { type: "integer", description: "Solo en truefalse: línea de la opción a pulsar, si se ve" },
                 },
                 required: ["start_line", "end_line", "label", "text"],
               },
@@ -79,7 +94,7 @@ export const TOOL = {
             topic: { type: "string", description: "Servicio o concepto clave, p. ej. 'S3 Lifecycle', 'Aurora Multi-AZ'" },
             confidence: { type: "number" },
           },
-          required: ["type", "question_line", "question", "select", "answers", "confidence"],
+          required: ["analysis", "type", "question_line", "question", "select", "answers", "confidence"],
         },
       },
     },
@@ -95,7 +110,7 @@ export function buildUserText(lines, focus, explain) {
   return `${focusTxt}\nExplicación: ${explain ? "sí" : "no (deja explanation vacío)"}.\n\nLíneas OCR:\n${numbered}`;
 }
 
-const TYPES = new Set(["single", "multiple", "ordering", "matching"]);
+const TYPES = new Set(["single", "multiple", "ordering", "matching", "truefalse"]);
 const clampStr = (v, n) => String(v ?? "").slice(0, n);
 
 /** Valida y limpia lo que devuelve el modelo: índices dentro de rango, cantidades coherentes. */
@@ -118,6 +133,11 @@ export function normalizeItems(raw, nLines) {
         };
         if (type === "ordering" && Number.isInteger(a.order)) r.order = a.order;
         if (type === "matching" && a.match) r.match = clampStr(a.match, 80).trim();
+        if (type === "truefalse") {
+          r.verdict = a.verdict === true || /^(true|verdadero|s[ií]|yes|v)$/i.test(String(a.verdict ?? a.label ?? ""));
+          if (!r.label) r.label = r.verdict ? "Verdadero" : "Falso";
+          if (inRange(a.option_line)) r.option_line = a.option_line;
+        }
         return r;
       });
     // sin duplicados de línea
@@ -137,6 +157,7 @@ export function normalizeItems(raw, nLines) {
       answers.forEach((a, i) => (a.order = i + 1));
       select = answers.length;
     } else {
+      // matching y truefalse: una respuesta por elemento/afirmación
       select = answers.length;
     }
     out.push({

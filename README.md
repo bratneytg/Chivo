@@ -11,6 +11,7 @@ Tipos de pregunta de AWS que entiende:
 | Respuesta múltiple | "Choose TWO / Select THREE" | Verde en cada una de las N correctas |
 | Ordenar | "Select the correct order of steps" | Azul con el número de posición `1` `2` `3` |
 | Emparejar | "Match each service to…" | Ámbar con la pareja `→ Object storage` |
+| Verdadero / Falso | Una afirmación, o varias ("Statement · Yes · No") | Verde `✓ VERDADERO` / rojo `✗ FALSO` en cada afirmación, y verde en la opción a pulsar si se ve |
 | Case study | Varias preguntas sobre un escenario | Cada pregunta según su tipo |
 
 Las opciones largas que ocupan varias líneas se marcan enteras. Se resuelve siempre la pregunta que está en el
@@ -54,8 +55,8 @@ Variables de `.env`:
 |---|---|
 | `ANTHROPIC_API_KEY` | Tu clave de la API de Anthropic |
 | `CHIVO_TOKEN` | Contraseña de la app (por defecto `houseboys`, ya viene puesta en la app) |
-| `CHIVO_MODEL` | `claude-haiku-5-5` (barato y rápido). Si no está en tu cuenta, el servidor prueba solo `claude-haiku-4-5` y `claude-sonnet-4-5` |
-| `CHIVO_MODEL_PRECISE` | Modelo del "Modo preciso" de la app (`claude-sonnet-5-5` por defecto) |
+| `CHIVO_MODEL` | Modelo del live: `claude-sonnet-5-5` (si no está en tu cuenta prueba `claude-sonnet-4-5` y `claude-haiku-5-5`). `claude-haiku-5-5` es más barato pero falla más |
+| `CHIVO_MODEL_PRECISE` | Modelo del "Modo preciso" de la app: `claude-opus-5-5` (si no, `claude-opus-4-5` y `claude-sonnet-5-5`) |
 | `CHIVO_RATE_PER_MIN` | Peticiones máximas por minuto e IP (60 por defecto) |
 
 Actualizar: `git pull && docker compose up -d --build`.

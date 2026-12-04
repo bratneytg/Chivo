@@ -18,9 +18,13 @@ data class SolvedAnswer(
     val text: String,
     val order: Int?,
     val match: String?,
+    /** Solo en verdadero/falso: si la afirmación es verdadera. */
+    val verdict: Boolean?,
+    /** Solo en verdadero/falso: línea de la opción a pulsar ("Verdadero"/"Falso"), si se ve. */
+    val optionLine: Int?,
 )
 
-/** Pregunta de examen resuelta. type: single | multiple | ordering | matching */
+/** Pregunta de examen resuelta. type: single | multiple | ordering | matching | truefalse */
 data class SolvedItem(
     val type: String,
     val questionLine: Int,
@@ -133,6 +137,8 @@ class ChivoApi(private val prefs: Prefs) {
                             text = a.optString("text"),
                             order = if (a.has("order")) a.optInt("order") else null,
                             match = a.optString("match").ifBlank { null },
+                            verdict = if (a.has("verdict")) a.optBoolean("verdict") else null,
+                            optionLine = a.optInt("option_line", -1).takeIf { it in lines.indices },
                         )
                     }.filter { it.startLine in lines.indices },
                     explanation = o.optString("explanation"),

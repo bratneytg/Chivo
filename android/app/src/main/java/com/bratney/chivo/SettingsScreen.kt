@@ -85,8 +85,8 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
         Spacer(Modifier.height(16.dp))
 
         SettingSwitch(
-            "Modo preciso (Sonnet)",
-            "Acierta más en preguntas difíciles de AWS (Professional/Specialty). Más lento y más caro.",
+            "Modo preciso (Opus)",
+            "El modelo más potente, para preguntas difíciles de AWS (Professional/Specialty). Más lento y bastante más caro.",
             precise,
         ) { precise = it }
         Spacer(Modifier.height(12.dp))
@@ -138,8 +138,8 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
         Text(
             "Entrenamiento para exámenes de AWS. El móvil lee el texto con la cámara y cada 3 s manda la " +
                 "pregunta del centro a tu servidor, que la resuelve con Claude. Respuesta única y múltiple " +
-                "(elige 2/3) se marcan en verde, los pasos a ordenar en azul con su número y las parejas " +
-                "en ámbar.",
+                "(elige 2/3) se marcan en verde, verdadero en verde y falso en rojo, los pasos a ordenar en " +
+                "azul con su número y las parejas en ámbar.",
             color = Color(0xFF9AA0AA),
             fontSize = 13.sp,
         )

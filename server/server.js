@@ -15,15 +15,15 @@ const MAX_IMAGE_B64 = 3_000_000; // ~2,2 MB de JPEG
 const CACHE_MAX = 1000;
 const RATE_PER_MIN = Number(process.env.CHIVO_RATE_PER_MIN || 60);
 
-// Dos niveles: "rápido" (barato, para el live) y "preciso" (para preguntas difíciles de AWS).
+// Dos niveles: normal (Sonnet, para el live) y preciso (Opus, para preguntas difíciles de AWS).
 // Si un modelo no existe en tu cuenta se prueba automáticamente el siguiente de su lista.
 const tiers = {
   fast: {
-    models: uniq([process.env.CHIVO_MODEL, "claude-haiku-5-5", "claude-haiku-4-5", "claude-sonnet-4-5"]),
+    models: uniq([process.env.CHIVO_MODEL, "claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-5-5"]),
     idx: 0,
   },
   precise: {
-    models: uniq([process.env.CHIVO_MODEL_PRECISE, "claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-5-5"]),
+    models: uniq([process.env.CHIVO_MODEL_PRECISE, "claude-opus-5-5", "claude-opus-4-5", "claude-sonnet-5-5"]),
     idx: 0,
   },
 };
@@ -133,7 +133,7 @@ async function solve({ lines, image, focus, explain, tier }) {
   content.push({ type: "text", text: buildUserText(lines, focus, explain) });
 
   const msg = await callClaude(tier, {
-    max_tokens: explain ? 1600 : 900,
+    max_tokens: explain ? 3000 : 2200,
     system: SYSTEM,
     tools: [TOOL],
     tool_choice: { type: "tool", name: "responder" },
@@ -195,7 +195,7 @@ app.post(["/api/solve", "/chivo/api/solve"], auth, async (req, res) => {
     const it = items[0];
     console.log(
       `${new Date().toISOString()} ${ip} ${modelOf(tier)} lineas=${clean.length} img=${!!img} ` +
-        `${it ? it.type + ":" + it.answers.map((a) => a.label).join(",") : "sin pregunta"} ` +
+        `${it ? it.type + ":" + it.answers.map((a) => a.label + (a.verdict === undefined ? "" : a.verdict ? "=V" : "=F")).join(",") : "sin pregunta"} ` +
         `in=${usage?.input_tokens} out=${usage?.output_tokens} ${ms}ms`
     );
     res.json({ ...out, cached: false, ms });

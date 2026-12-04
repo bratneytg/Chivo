@@ -19,7 +19,7 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("send_image", false)
         set(v) = sp.edit().putBoolean("send_image", v).apply()
 
-    /** Usa el modelo potente (Sonnet) en vez del rápido (Haiku): más acierto en AWS, más caro. */
+    /** Usa el modelo más potente (Opus) en vez del normal (Sonnet): más acierto en AWS, más caro. */
     var precise: Boolean
         get() = sp.getBoolean("precise", false)
         set(v) = sp.edit().putBoolean("precise", v).apply()
