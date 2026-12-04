@@ -35,6 +35,12 @@ data class SolvedItem(
 /** Cliente del servidor Chivo. */
 class ChivoApi(private val prefs: Prefs) {
 
+    companion object {
+        const val NOT_CHIVO =
+            "Esa URL no es de Chivo: está respondiendo otro servicio de tu servidor. " +
+                "Usa la dirección de Chivo (p. ej. https://tu-servidor.ts.net:10000 o http://IP-de-casa:8795)"
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
@@ -48,7 +54,9 @@ class ChivoApi(private val prefs: Prefs) {
     }
 
     private fun errorFrom(code: Int, body: String): IOException {
-        val msg = runCatching { JSONObject(body).optString("error") }.getOrNull().orEmpty()
+        val json = runCatching { JSONObject(body) }.getOrNull()
+        val msg = json?.optString("error").orEmpty()
+        if (code == 404 || code == 405) return IOException(NOT_CHIVO)
         if (msg.isNotBlank() && code != 401) return IOException(msg)
         return IOException(
             when (code) {
@@ -135,8 +143,15 @@ class ChivoApi(private val prefs: Prefs) {
         }
     }
 
-    /** Comprueba servidor, contraseña y que Claude responde (gasta 1 token). */
+    /** Comprueba que la URL es Chivo, la contraseña y que Claude responde (gasta 1 token). */
     suspend fun ping(): String = withContext(Dispatchers.IO) {
+        // 1) ¿Esta URL es Chivo? (sin contraseña)
+        val health = Request.Builder().url(base() + "/health").get().build()
+        call(health) { body ->
+            val o = runCatching { JSONObject(body) }.getOrNull()
+            if (o?.optString("service") != "chivo") throw IOException(NOT_CHIVO)
+        }
+        // 2) Contraseña + Claude
         val req = Request.Builder()
             .url(base() + "/api/ping" + if (prefs.precise) "?precise=1" else "")
             .header("Authorization", "Bearer " + prefs.token.trim())

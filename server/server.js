@@ -146,14 +146,14 @@ async function solve({ lines, image, focus, explain, tier }) {
 // ---------- rutas ----------
 
 app.get(["/health", "/chivo/health"], (_req, res) =>
-  res.json({ ok: true, model: modelOf("fast"), precise: modelOf("precise"), apiKey: !!anthropic })
+  res.json({ ok: true, service: "chivo", model: modelOf("fast"), precise: modelOf("precise"), apiKey: !!anthropic })
 );
 
 // Comprueba contraseña, clave, saldo y modelo (gasta 1 token)
 app.get(["/api/ping", "/chivo/api/ping"], auth, async (req, res) => {
   const tier = req.query.precise === "1" ? "precise" : "fast";
   const error = await checkClaude(tier);
-  res.json({ ok: !error, model: modelOf(tier), error });
+  res.json({ ok: !error, service: "chivo", model: modelOf(tier), error });
 });
 
 app.post(["/api/solve", "/chivo/api/solve"], auth, async (req, res) => {
@@ -205,6 +205,9 @@ app.post(["/api/solve", "/chivo/api/solve"], auth, async (req, res) => {
     res.status(502).json({ error: why });
   }
 });
+
+// Cualquier otra ruta: 404 en JSON, identificando que sí es Chivo
+app.use((req, res) => res.status(404).json({ service: "chivo", error: `Chivo no tiene la ruta ${req.method} ${req.path}` }));
 
 app.listen(PORT, "0.0.0.0", async () => {
   console.log(`Chivo (modo AWS) escuchando en :${PORT}`);
