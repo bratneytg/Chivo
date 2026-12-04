@@ -189,8 +189,9 @@ private fun TopBar(state: UiState, torch: Boolean, onTorch: () -> Unit, onSettin
     ) {
         val (txt, color) = when {
             state.busy -> "Resolviendo…" to Color(0xFFFFC857)
-            state.quizInView -> "Pregunta detectada" to ChivoGreen
-            else -> "Apunta a una pregunta" to Color.White
+            !state.auto -> "Live en pausa" to Color(0xFF9AA0AA)
+            state.quizInView -> "Buscando · pregunta a la vista" to ChivoGreen
+            else -> "Buscando preguntas…" to ChivoGreen
         }
         Row(
             Modifier

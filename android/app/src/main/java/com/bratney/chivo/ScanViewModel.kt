@@ -49,6 +49,11 @@ data class UiState(
  */
 class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
+    companion object {
+        /** Cada cuánto se manda lo que ve la cámara en modo live. */
+        const val SCAN_INTERVAL_MS = 3000L
+    }
+
     val prefs = Prefs(app)
     private val api = ChivoApi(prefs)
 
@@ -87,8 +92,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     // Se leen desde el hilo del analizador y se escriben desde el principal: listas inmutables + @Volatile
     @Volatile private var known: List<Known> = emptyList()
-    @Volatile private var sentFingerprints: List<Set<String>> = emptyList()
-    @Volatile private var emptyFingerprints: List<Set<String>> = emptyList()
+    /** Huella del texto de la última respuesta mostrada: si la cámara sigue viendo lo mismo no se repite. */
+    @Volatile private var answeredFingerprint: Set<String> = emptySet()
     @Volatile private var busy = false
     @Volatile private var forceScan = false
     @Volatile private var lastSendAt = 0L
@@ -105,8 +110,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clear() {
         known = emptyList()
-        sentFingerprints = emptyList()
-        emptyFingerprints = emptyList()
+        answeredFingerprint = emptySet()
         _state.update { it.copy(cards = emptyList(), highlights = emptyList(), error = null, info = null) }
     }
 
@@ -140,7 +144,8 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         val quizInView = optionCount >= 2
 
         val fp = norms.flatMap { TextMatch.words(it) }.toSet()
-        val stable = TextMatch.jaccard(fp, prevFingerprint) >= 0.8
+        // Evita mandar un fotograma movido: basta con que se parezca algo al anterior
+        val steady = TextMatch.jaccard(fp, prevFingerprint) >= 0.55
         prevFingerprint = fp
 
         _state.update { it.copy(highlights = highlights, quizInView = quizInView) }
@@ -151,17 +156,19 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
         val shouldSend = if (manual) {
             true
         } else {
-            _state.value.auto && prefs.isConfigured && quizInView && stable &&
-                now - lastSendAt > 1500 &&
-                sentFingerprints.none { TextMatch.jaccard(fp, it) >= 0.7 } &&
-                emptyFingerprints.none { TextMatch.jaccard(fp, it) >= 0.9 }
+            // Modo live: cada 3 s se manda lo que se ve, haya o no "a) b) c)" detectados,
+            // salvo que sea exactamente lo mismo que ya está respondido en pantalla.
+            _state.value.auto && prefs.isConfigured &&
+                now - lastSendAt >= SCAN_INTERVAL_MS &&
+                lines.size >= 2 && fp.size >= 3 && steady &&
+                TextMatch.jaccard(fp, answeredFingerprint) < 0.85
         }
         if (!shouldSend) return
 
         forceScan = false
         busy = true
         lastSendAt = now
-        send(lines.map { it.text }, norms, fp)
+        send(lines.map { it.text }, norms, fp, manual)
     }
 
     private fun computeHighlights(lines: List<Text.Line>, norms: List<String>): List<Highlight> {
@@ -174,14 +181,15 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
                 val s = TextMatch.similarity(norms[i], k.qNorm)
                 if (s > best) { best = s; qi = i }
             }
-            if (qi < 0) continue
-            val qTop = lines[qi].boundingBox!!.top
+            // Si el enunciado no se ve, se marca igualmente la opción si coincide muy bien
+            val qTop = if (qi >= 0) lines[qi].boundingBox!!.top else Int.MIN_VALUE
+            val minSim = if (qi >= 0) 0.75 else 0.85
             var ai = -1
             var aTop = Int.MAX_VALUE
             for (i in norms.indices) {
                 val box = lines[i].boundingBox!!
-                if (box.top < qTop - 8) continue
-                if (TextMatch.similarity(norms[i], k.aNorm) >= 0.75 && box.top < aTop) {
+                if (qi >= 0 && box.top < qTop - 8) continue
+                if (TextMatch.similarity(norms[i], k.aNorm) >= minSim && box.top < aTop) {
                     ai = i; aTop = box.top
                 }
             }
@@ -192,7 +200,7 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- petición al servidor ----------
 
-    private fun send(lines: List<String>, norms: List<String>, fp: Set<String>) {
+    private fun send(lines: List<String>, norms: List<String>, fp: Set<String>, manual: Boolean) {
         _state.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
@@ -202,31 +210,28 @@ class ScanViewModel(app: Application) : AndroidViewModel(app) {
 
                 val items = api.solve(lines, image)
 
-                if (items.isEmpty()) {
-                    emptyFingerprints = (emptyFingerprints + listOf(fp)).takeLast(30)
-                    _state.update { it.copy(info = "No veo una pregunta completa: encuadra enunciado y opciones") }
-                } else {
-                    var newKnown = known
-                    val newCards = ArrayList<AnswerCard>()
-                    for (item in items) {
-                        val qNorm = norms[item.questionLine]
-                        val aNorm = norms[item.answerLine]
-                        if (qNorm.isEmpty() || aNorm.isEmpty()) continue
-                        newKnown = newKnown.filterNot { k -> TextMatch.similarity(k.qNorm, qNorm) >= 0.85 } +
-                            Known(qNorm, aNorm, item.label.ifBlank { "✓" })
-                        newCards += AnswerCard(item.label.uppercase(), item.answer, item.question, item.confidence)
-                    }
-                    known = newKnown.takeLast(50)
-                    sentFingerprints = (sentFingerprints + listOf(fp)).takeLast(30)
-                    _state.update { s ->
-                        s.copy(cards = (newCards + s.cards).distinctBy { c -> c.question }.take(20), info = null)
-                    }
+                // Sin pregunta a la vista: se deja la respuesta anterior y se sigue buscando
+                val newKnown = ArrayList<Known>()
+                val newCards = ArrayList<AnswerCard>()
+                for (item in items) {
+                    val qNorm = norms[item.questionLine]
+                    val aNorm = norms[item.answerLine]
+                    if (aNorm.isEmpty()) continue
+                    newKnown += Known(qNorm, aNorm, item.label.ifBlank { "✓" })
+                    newCards += AnswerCard(item.label.uppercase(), item.answer, item.question, item.confidence)
+                }
+                if (newCards.isNotEmpty()) {
+                    // Solo se queda en pantalla la última respuesta: la anterior se borra
+                    known = newKnown
+                    answeredFingerprint = fp
+                    _state.update { it.copy(cards = newCards, info = null) }
+                } else if (manual) {
+                    _state.update { it.copy(info = "No veo ninguna pregunta: encuadra enunciado y opciones") }
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.message ?: e.javaClass.simpleName) }
             } finally {
                 busy = false
-                lastSendAt = SystemClock.elapsedRealtime()
                 _state.update { it.copy(busy = false) }
             }
         }

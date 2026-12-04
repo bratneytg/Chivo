@@ -123,8 +123,10 @@ Recibes las líneas de texto que un móvil ha leído con OCR de una hoja o panta
 El OCR puede tener errores, líneas partidas o cortadas, y puede haber varias preguntas a la vez.
 
 Tu tarea:
-1. Localiza cada pregunta tipo test COMPLETA (enunciado + al menos 2 opciones visibles).
-   Ignora preguntas cortadas a las que les falten las opciones, y texto que no sea una pregunta.
+1. Localiza cada pregunta tipo test que tenga al menos 2 opciones visibles, aunque el enunciado
+   esté algo cortado o el OCR tenga errores: si se entiende lo suficiente, respóndela.
+   Las opciones pueden ir con letras, números, casillas o sin marca (una opción por línea).
+   Ignora solo el texto que claramente no sea una pregunta tipo test.
 2. Para cada una, razona brevemente y elige la opción correcta.
 3. Devuelve con la herramienta "responder":
    - question_line: índice [n] de la primera línea del enunciado.
