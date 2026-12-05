@@ -8,7 +8,12 @@ import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM, TOOL, buildUserText, normalizeItems } from "./aws.js";
 
 const PORT = Number(process.env.PORT || 8795);
-const TOKEN = process.env.CHIVO_TOKEN || "houseboys";
+const TOKEN = (process.env.CHIVO_TOKEN || "").trim();
+// La contraseña de ejemplo está publicada en GitHub: con ella cualquiera gastaría tu saldo de Anthropic.
+if (TOKEN.length < 16 || TOKEN === "houseboys") {
+  console.error("CHIVO_TOKEN falta o es débil (mínimo 16 caracteres y distinta del ejemplo). Genera uno con: openssl rand -hex 24");
+  process.exit(1);
+}
 const MAX_LINES = 260;
 const MAX_LINE_LEN = 400;
 const MAX_IMAGE_B64 = 3_000_000; // ~2,2 MB de JPEG
@@ -38,7 +43,9 @@ const anthropic = API_KEY ? new Anthropic({ apiKey: API_KEY, maxRetries: 2 }) : 
 
 const app = express();
 app.disable("x-powered-by");
-app.set("trust proxy", true);
+// Solo se fía de X-Forwarded-For si se indica (p. ej. TRUST_PROXY=1 detrás de Caddy/nginx); si no, cualquiera
+// podría inventarse una IP distinta en cada petición y saltarse el límite de peticiones.
+app.set("trust proxy", process.env.TRUST_PROXY ? (/^\d+$/.test(process.env.TRUST_PROXY) ? Number(process.env.TRUST_PROXY) : process.env.TRUST_PROXY) : false);
 app.use(express.json({ limit: "4mb" }));
 
 // ---------- errores de la API ----------
@@ -118,10 +125,20 @@ function safeEqual(a, b) {
   return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
 }
 
+// Fallos de contraseña: tope global (no depende de la IP) para que no se pueda adivinar a fuerza bruta.
+const AUTH_MAX_FAILS = 30;
+const AUTH_WINDOW_MS = 10 * 60_000;
+let authFails = { n: 0, since: Date.now() };
 function auth(req, res, next) {
+  const now = Date.now();
+  if (now - authFails.since > AUTH_WINDOW_MS) authFails = { n: 0, since: now };
+  if (authFails.n >= AUTH_MAX_FAILS) return res.status(429).json({ error: "demasiados intentos, espera unos minutos" });
   const h = req.get("authorization") || "";
   const tok = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
-  if (!tok || !safeEqual(tok, TOKEN)) return res.status(401).json({ error: "token inválido" });
+  if (!tok || !safeEqual(tok, TOKEN)) {
+    authFails.n++;
+    return res.status(401).json({ error: "token inválido" });
+  }
   next();
 }
 
