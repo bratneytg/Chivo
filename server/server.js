@@ -6,6 +6,7 @@ import express from "express";
 import crypto from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { SYSTEM, TOOL, buildUserText, normalizeItems } from "./aws.js";
+import { attachAudio } from "./audio.js";
 
 const PORT = Number(process.env.PORT || 8795);
 const TOKEN = process.env.CHIVO_TOKEN || "houseboys";
@@ -118,10 +119,12 @@ function safeEqual(a, b) {
   return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
 }
 
+const isAuthorized = (tok) => !!tok && safeEqual(tok, TOKEN);
+
 function auth(req, res, next) {
   const h = req.get("authorization") || "";
   const tok = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
-  if (!tok || !safeEqual(tok, TOKEN)) return res.status(401).json({ error: "token inválido" });
+  if (!isAuthorized(tok)) return res.status(401).json({ error: "token inválido" });
   next();
 }
 
@@ -146,7 +149,7 @@ async function solve({ lines, image, focus, explain, tier }) {
 // ---------- rutas ----------
 
 app.get(["/health", "/chivo/health"], (_req, res) =>
-  res.json({ ok: true, service: "chivo", model: modelOf("fast"), precise: modelOf("precise"), apiKey: !!anthropic })
+  res.json({ ok: true, service: "chivo", audio: true, model: modelOf("fast"), precise: modelOf("precise"), apiKey: !!anthropic })
 );
 
 // Comprueba contraseña, clave, saldo y modelo (gasta 1 token)
@@ -209,8 +212,11 @@ app.post(["/api/solve", "/chivo/api/solve"], auth, async (req, res) => {
 // Cualquier otra ruta: 404 en JSON, identificando que sí es Chivo
 app.use((req, res) => res.status(404).json({ service: "chivo", error: `Chivo no tiene la ruta ${req.method} ${req.path}` }));
 
-app.listen(PORT, "0.0.0.0", async () => {
+const server = app.listen(PORT, "0.0.0.0", async () => {
   console.log(`Chivo (modo AWS) escuchando en :${PORT}`);
   const error = await checkClaude("fast");
   console.log(error ? `⚠ Claude NO funciona: ${error}` : `✓ Claude OK con el modelo ${modelOf("fast")}`);
 });
+
+// Modo Audio: WebSocket /ws/audio en el mismo puerto
+attachAudio(server, { isAuthorized, callClaude, explainError, modelOf });

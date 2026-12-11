@@ -27,6 +27,24 @@ cámara ──OCR en el móvil──► ¿pregunta nueva? ──► servidor Chi
    └──────── marca verde sobre la opción correcta ◄─────┘
 ```
 
+## Modo Audio
+
+Arriba en la app eliges **Cámara** o **Audio**. En el modo Audio el móvil escucha sin parar a quien describe un problema
+o reto (una clase, una entrevista, un enunciado leído en voz alta) y te recomienda **en directo** el servicio de AWS que
+mejor encaja, con por qué, alternativas, una mini-arquitectura (`API Gateway → Lambda → DynamoDB`) y qué falta saber.
+La recomendación se mantiene estable y solo cambia si aparece un requisito que lo justifique.
+
+```
+micrófono ──voz a texto en el móvil──► WebSocket /ws/audio ──► servidor ──► Claude
+                                             ◄── recomendación en directo ──┘
+```
+
+- La voz se pasa a texto con el reconocimiento de voz de Android (el de Google); se reinicia solo tras cada pausa.
+- Idiomas de escucha: ES, EN y DE.
+- El servidor agrupa lo que se va diciendo y analiza al terminar cada frase, o como mucho cada ~4 s si se habla sin
+  pausas, así no se gasta una llamada por palabra. **Analizar** fuerza el análisis; **↺** empieza un problema nuevo.
+- Si se corta la conexión, la app reconecta sola y vuelve a mandar todo lo escuchado.
+
 ## 1. Servidor (Docker)
 
 En tu servidor:
@@ -65,6 +83,10 @@ Actualizar: `git pull && docker compose up -d --build`.
 
 - `GET /health` → `{ ok, model }`
 - `GET /api/ping` (con token) → comprueba contraseña, clave, saldo y modelo de Claude (gasta 1 token)
+- `WS /ws/audio` (con `Authorization: Bearer <CHIVO_TOKEN>` o `?token=`): modo Audio.
+  El móvil manda `{type:"final"|"partial", text}`, `{type:"sync", finals, partial, precise}`, `{type:"analyze"}` y
+  `{type:"reset"}`; el servidor responde `{type:"recommendation", data:{service, why, alternatives, architecture, …}}`,
+  `{type:"status", analyzing}` y `{type:"error", error}`.
 - `POST /api/solve` con `Authorization: Bearer <CHIVO_TOKEN>`
   ```json
   { "lines": ["1. ¿Capital de Francia?", "a) Madrid", "b) París"], "image": "<jpeg base64 opcional>" }

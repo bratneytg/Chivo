@@ -85,7 +85,7 @@ fun colorOf(kind: MarkKind) = when (kind) {
 }
 
 @Composable
-fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
+fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit, onMode: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by vm.state.collectAsStateWithLifecycle()
@@ -179,6 +179,8 @@ fun CameraScreen(vm: ScanViewModel, onSettings: () -> Unit) {
                 torch = torch,
                 onTorch = { torch = !torch; controller.enableTorch(torch) },
                 onSettings = onSettings,
+                onMode = onMode,
+                compact = landscape,
             )
             // Punto de mira: la pregunta más cercana al centro es la que se resuelve
             Box(
@@ -242,23 +244,33 @@ private fun MarksOverlay(highlights: List<Highlight>) {
 }
 
 @Composable
-private fun TopBar(state: UiState, torch: Boolean, onTorch: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(
+    state: UiState,
+    torch: Boolean,
+    onTorch: () -> Unit,
+    onSettings: () -> Unit,
+    onMode: (String) -> Unit,
+    compact: Boolean,
+) {
     Row(
         Modifier
             .fillMaxWidth()
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        ModeSwitch(MODE_CAMERA, onMode, compact = compact)
+        Spacer(Modifier.width(6.dp))
         val (txt, color) = when {
             state.busy -> "Resolviendo…" to MatchAmber
-            !state.auto -> "Live en pausa" to Color(0xFF9AA0AA)
-            else -> "Buscando preguntas…" to ChivoGreen
+            !state.auto -> "En pausa" to Color(0xFF9AA0AA)
+            else -> "Buscando…" to ChivoGreen
         }
+        Box(Modifier.weight(1f)) {
         Row(
             Modifier
                 .clip(RoundedCornerShape(50))
                 .background(Color.Black.copy(alpha = 0.6f))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (state.busy) {
@@ -267,9 +279,10 @@ private fun TopBar(state: UiState, torch: Boolean, onTorch: () -> Unit, onSettin
                 Box(Modifier.size(10.dp).clip(CircleShape).background(color))
             }
             Spacer(Modifier.width(8.dp))
-            Text(txt, color = Color.White, fontSize = 14.sp, maxLines = 1)
+            Text(txt, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.weight(1f))
+        }
+        Spacer(Modifier.width(6.dp))
         RoundIcon(onClick = onTorch) {
             Icon(if (torch) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff, "Linterna", tint = Color.White)
         }

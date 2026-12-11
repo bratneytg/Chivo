@@ -93,7 +93,7 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
         ) { precise = it }
         Spacer(Modifier.height(12.dp))
         SettingSwitch(
-            "Pantalla siempre encendida en live",
+            "Pantalla siempre encendida en live / escuchando",
             "La pantalla no se apaga mientras el modo Auto está activo. Con Auto apagado vuelve a ser la normal.",
             keepOn,
         ) { keepOn = it }
@@ -147,7 +147,10 @@ fun SettingsScreen(vm: ScanViewModel, onDone: () -> Unit) {
             "Entrenamiento para exámenes de AWS. El móvil lee el texto con la cámara y cada 3 s manda la " +
                 "pregunta del centro a tu servidor, que la resuelve con Claude. Respuesta única y múltiple " +
                 "(elige 2/3) se marcan en verde, verdadero en verde y falso en rojo, los pasos a ordenar en " +
-                "azul con su número y las parejas en ámbar.",
+                "azul con su número y las parejas en ámbar.\n\n" +
+                "Modo Audio: escucha con el micrófono el problema o reto que se describe y, por WebSocket, tu " +
+                "servidor va recomendando en directo el servicio de AWS que mejor encaja. Los ajustes de modo " +
+                "preciso y pantalla encendida también se aplican al modo Audio.",
             color = Color(0xFF9AA0AA),
             fontSize = 13.sp,
         )

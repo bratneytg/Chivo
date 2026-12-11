@@ -34,5 +34,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("keep_screen_on", true)
         set(v) = sp.edit().putBoolean("keep_screen_on", v).apply()
 
+    /** Modo de la app: "camera" o "audio". */
+    var mode: String
+        get() = sp.getString("mode", "camera") ?: "camera"
+        set(v) = sp.edit().putString("mode", v).apply()
+
+    /** Idioma que se escucha en el modo Audio (es-ES, en-US, de-DE). */
+    var speechLang: String
+        get() = sp.getString("speech_lang", "es-ES") ?: "es-ES"
+        set(v) = sp.edit().putString("speech_lang", v).apply()
+
     val isConfigured: Boolean get() = serverUrl.isNotBlank() && token.isNotBlank()
 }

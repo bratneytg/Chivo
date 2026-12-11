@@ -62,15 +62,18 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ChivoApp(vm: ScanViewModel = viewModel()) {
     val context = LocalContext.current
-    var hasCamera by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED
-        )
-    }
+    var mode by remember { mutableStateOf(vm.prefs.mode) }
+    val permission = if (mode == MODE_AUDIO) Manifest.permission.RECORD_AUDIO else Manifest.permission.CAMERA
+    fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
+    // Se vuelve a comprobar al cambiar de modo (cada modo necesita su permiso)
+    var hasPermission by remember(mode) { mutableStateOf(granted(permission)) }
     var showSettings by remember { mutableStateOf(!vm.prefs.isConfigured) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        hasCamera = it
+        hasPermission = it
+    }
+    val setMode: (String) -> Unit = {
+        vm.prefs.mode = it
+        mode = it
     }
 
     Box(
@@ -83,14 +86,19 @@ fun ChivoApp(vm: ScanViewModel = viewModel()) {
                 BackHandler(enabled = vm.prefs.isConfigured) { showSettings = false }
                 SettingsScreen(vm, onDone = { showSettings = false })
             }
-            !hasCamera -> PermissionScreen { launcher.launch(Manifest.permission.CAMERA) }
-            else -> CameraScreen(vm, onSettings = { showSettings = true })
+            !hasPermission -> PermissionScreen(mode, onMode = setMode) { launcher.launch(permission) }
+            mode == MODE_AUDIO -> {
+                val audioVm: AudioViewModel = viewModel()
+                AudioScreen(audioVm, onSettings = { showSettings = true }, onMode = setMode)
+            }
+            else -> CameraScreen(vm, onSettings = { showSettings = true }, onMode = setMode)
         }
     }
 }
 
 @Composable
-private fun PermissionScreen(onRequest: () -> Unit) {
+private fun PermissionScreen(mode: String, onMode: (String) -> Unit, onRequest: () -> Unit) {
+    val audio = mode == MODE_AUDIO
     Column(
         Modifier
             .fillMaxSize()
@@ -100,16 +108,27 @@ private fun PermissionScreen(onRequest: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Chivo necesita la cámara", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+        ModeSwitch(mode, onMode)
+        Spacer(Modifier.height(32.dp))
+        Text(
+            if (audio) "El modo Audio necesita el micrófono" else "El modo Cámara necesita la cámara",
+            style = MaterialTheme.typography.headlineSmall,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(12.dp))
         Text(
-            "Lee las preguntas con la cámara y marca la opción correcta en verde.",
+            if (audio) {
+                "Escucha el problema o reto que se describe y te recomienda en directo el servicio de AWS que mejor encaja."
+            } else {
+                "Lee las preguntas con la cámara y marca la opción correcta en verde."
+            },
             color = Color.LightGray,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(24.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Button(onClick = onRequest) { Text("Permitir cámara") }
+            Button(onClick = onRequest) { Text(if (audio) "Permitir micrófono" else "Permitir cámara") }
         }
     }
 }

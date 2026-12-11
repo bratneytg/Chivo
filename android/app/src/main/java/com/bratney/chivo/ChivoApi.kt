@@ -57,6 +57,10 @@ class ChivoApi(private val prefs: Prefs) {
         return if (b.startsWith("http://") || b.startsWith("https://")) b else "http://$b"
     }
 
+    /** Dirección del WebSocket del modo Audio (ws:// o wss:// según la URL del servidor). */
+    fun audioSocketUrl(): String =
+        base().replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/ws/audio"
+
     private fun errorFrom(code: Int, body: String): IOException {
         val json = runCatching { JSONObject(body) }.getOrNull()
         val msg = json?.optString("error").orEmpty()
